@@ -1,0 +1,274 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, doc, setDoc, onSnapshot, updateDoc, increment } from 'firebase/firestore';
+import { Play, Pause, Share2, Music, Star, Volume2, Shield, Flame } from 'lucide-react';
+
+// Firebase Setup
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'dan-vasc-glacial';
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [globalCheers, setGlobalCheers] = useState(0);
+  const [showToast, setShowToast] = useState(false);
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, mins: 0, secs: 0 });
+  
+  const audioRef = useRef(null);
+  const canvasRef = useRef(null);
+  const releaseDate = useMemo(() => new Date('December 23, 2025 00:00:00').getTime(), []);
+
+  // 1. Theme and Fonts Injection
+  useEffect(() => {
+    const style = document.createElement('style');
+    style.textContent = `
+      @import url('https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Inter:wght@400;700;900&display=swap');
+      :root { --metal-red: #ff0000; --ice-blue: #a5f3fc; }
+      body { background: #000; margin: 0; overflow-x: hidden; font-family: 'Inter', sans-serif; }
+      .font-metal { font-family: 'Cinzel Decorative', cursive; }
+      .glass-effect { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+      .text-glow { text-shadow: 0 0 15px rgba(255, 0, 0, 0.5); }
+      @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+      .floating { animation: float 4s ease-in-out infinite; }
+    `;
+    document.head.appendChild(style);
+  }, []);
+
+  // 2. Interactive Snow System
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    let width, height, particles;
+
+    const init = () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      particles = Array.from({ length: 100 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 2 + 1,
+        d: Math.random() * 1,
+        v: Math.random() * 0.5 + 0.2
+      }));
+    };
+
+    const animate = () => {
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.beginPath();
+      particles.forEach(p => {
+        ctx.moveTo(p.x, p.y);
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        p.y += p.v + (isPlaying ? 1.5 : 0);
+        p.x += Math.sin(p.y / 30) * 0.5;
+        if (p.y > height) p.y = -10;
+      });
+      ctx.fill();
+      requestAnimationFrame(animate);
+    };
+
+    init();
+    animate();
+    window.addEventListener('resize', init);
+    return () => window.removeEventListener('resize', init);
+  }, [isPlaying]);
+
+  // 3. Auth and Data
+  useEffect(() => {
+    const startAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    startAuth();
+    return onAuthStateChanged(auth, setUser);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const cheerDoc = doc(db, 'artifacts', appId, 'public', 'data', 'stats');
+    return onSnapshot(cheerDoc, (s) => {
+      if (s.exists()) setGlobalCheers(s.data().cheers || 0);
+      else setDoc(cheerDoc, { cheers: 0 });
+    }, (e) => console.error(e));
+  }, [user]);
+
+  // 4. Countdown
+  useEffect(() => {
+    const i = setInterval(() => {
+      const diff = releaseDate - Date.now();
+      if (diff > 0) {
+        setTimeLeft({
+          days: Math.floor(diff / 86400000),
+          hours: Math.floor((diff % 86400000) / 3600000),
+          mins: Math.floor((diff % 3600000) / 60000),
+          secs: Math.floor((diff % 60000) / 1000)
+        });
+      }
+    }, 1000);
+    return () => clearInterval(i);
+  }, [releaseDate]);
+
+  const togglePlay = () => {
+    if (isPlaying) audioRef.current.pause();
+    else audioRef.current.play().catch(console.error);
+    setIsPlaying(!isPlaying);
+  };
+
+  const handleCheer = async () => {
+    if (!user) return;
+    const ref = doc(db, 'artifacts', appId, 'public', 'data', 'stats');
+    await updateDoc(ref, { cheers: increment(1) }).catch(() => setDoc(ref, { cheers: 1 }, { merge: true }));
+  };
+
+  return (
+    <div className="min-h-screen text-white relative flex flex-col items-center p-6 select-none">
+      <canvas ref={canvasRef} className="fixed inset-0 z-0 pointer-events-none" />
+      
+      {/* Cinematic Background */}
+      <div className="fixed inset-0 z-[-1] bg-gradient-to-b from-[#050a14] via-black to-[#050a14]" />
+      <div className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full bg-red-600/5 blur-[150px] transition-opacity duration-1000 ${isPlaying ? 'opacity-100' : 'opacity-0'}`} />
+
+      <main className="relative z-10 w-full max-w-lg flex flex-col items-center pt-12">
+        
+        {/* Release Label */}
+        <div className="flex items-center gap-3 px-4 py-2 glass-effect rounded-full mb-8 border-white/5 shadow-2xl">
+          <Shield size={14} className="text-red-500 fill-red-500/20" />
+          <span className="text-[10px] font-black tracking-[0.3em] uppercase opacity-70">Power Metal Christmas • 2025</span>
+        </div>
+
+        {/* Title */}
+        <div className="text-center mb-12">
+          <h1 className="text-6xl md:text-7xl font-metal font-black tracking-tighter mb-4 text-glow leading-tight">
+            DAN VASC
+          </h1>
+          <p className="text-sm font-bold tracking-[0.4em] uppercase text-red-500 flex items-center justify-center gap-3">
+            <span className="h-[1px] w-8 bg-red-500/30"></span>
+            Alone on Christmas
+            <span className="h-[1px] w-8 bg-red-500/30"></span>
+          </p>
+        </div>
+
+        {/* Floating Artwork Plate */}
+        <div className="relative w-full aspect-square max-w-[340px] mb-12 floating">
+          <div className="absolute inset-0 bg-red-600/20 blur-3xl rounded-full scale-75 animate-pulse" />
+          <div className="relative w-full h-full glass-effect rounded-3xl overflow-hidden border border-white/10 shadow-[0_0_50px_rgba(0,0,0,0.8)]">
+            <svg viewBox="0 0 400 400" className={`w-full h-full transition-all duration-[5000ms] ${isPlaying ? 'scale-110' : 'scale-100'}`}>
+              <rect width="400" height="400" fill="#030712" />
+              <circle cx="200" cy="200" r="150" fill="none" stroke="rgba(255,0,0,0.1)" strokeWidth="1" />
+              <text x="50%" y="45%" textAnchor="middle" fill="white" className="font-metal" fontSize="32">DAN VASC</text>
+              <text x="50%" y="58%" textAnchor="middle" fill="#ef4444" fontSize="38" fontWeight="900">ALONE ON</text>
+              <text x="50%" y="72%" textAnchor="middle" fill="#ef4444" fontSize="38" fontWeight="900">CHRISTMAS</text>
+              {isPlaying && <circle cx="200" cy="200" r="180" fill="none" stroke="rgba(255,0,0,0.2)" strokeWidth="2" className="animate-ping" />}
+            </svg>
+            {!isPlaying && (
+              <button onClick={togglePlay} className="absolute inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center group">
+                <div className="w-20 h-20 rounded-full border-2 border-white/20 flex items-center justify-center group-hover:scale-110 group-hover:bg-white/10 transition duration-500">
+                  <Play fill="white" size={32} />
+                </div>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Global Fan Power */}
+        <div className="w-full glass-effect rounded-[2rem] p-6 mb-8 flex items-center justify-between shadow-inner">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-red-600/10 rounded-2xl flex items-center justify-center border border-red-500/20">
+              <Flame size={20} className="text-red-500" />
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Global Spirit</p>
+              <p className="text-2xl font-black tabular-nums tracking-tighter">{globalCheers.toLocaleString()}</p>
+            </div>
+          </div>
+          <button 
+            onClick={handleCheer}
+            className="p-4 rounded-2xl bg-white text-black hover:bg-red-500 hover:text-white transition-all active:scale-90 shadow-xl"
+          >
+            <Star size={24} fill="currentColor" />
+          </button>
+        </div>
+
+        {/* Audio Interface */}
+        <div className="w-full mb-10">
+          <div className="flex items-center gap-4 mb-4">
+            <button onClick={togglePlay} className="w-14 h-14 rounded-full bg-red-600 flex items-center justify-center shadow-[0_0_25px_rgba(220,38,38,0.4)] hover:scale-105 active:scale-95 transition-all">
+              {isPlaying ? <Pause size={24} fill="white" /> : <Play size={24} className="ml-1" fill="white" />}
+            </button>
+            <div className="flex-1">
+              <div className="flex justify-between text-[10px] font-bold text-gray-400 mb-2 uppercase tracking-widest">
+                <span>Preview Audio</span>
+                <span className="text-red-500 font-black">{isPlaying ? 'Active' : 'Standby'}</span>
+              </div>
+              <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-gradient-to-r from-red-600 to-red-400 transition-all duration-300 shadow-[0_0_15px_rgba(220,38,38,0.5)]"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          </div>
+          <audio 
+            ref={audioRef} 
+            src="ALONE ON CHRISTMAS .mp3" 
+            onTimeUpdate={() => setProgress((audioRef.current.currentTime / audioRef.current.duration) * 100)}
+            onEnded={() => setIsPlaying(false)}
+          />
+        </div>
+
+        {/* Countdown Grid */}
+        <div className="grid grid-cols-4 gap-3 w-full mb-12">
+          {[
+            { l: 'Days', v: timeLeft.days },
+            { l: 'Hrs', v: timeLeft.hours },
+            { l: 'Min', v: timeLeft.mins },
+            { l: 'Sec', v: timeLeft.secs, c: 'text-red-500' }
+          ].map((u, i) => (
+            <div key={i} className="glass-effect rounded-2xl py-6 text-center border-white/5">
+              <p className={`text-2xl font-black ${u.c || 'text-white'}`}>{String(u.v).padStart(2, '0')}</p>
+              <p className="text-[8px] font-black uppercase text-gray-500 tracking-widest mt-1">{u.l}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Share Button */}
+        <button 
+          onClick={() => {
+            navigator.clipboard.writeText(window.location.href);
+            setShowToast(true);
+            setTimeout(() => setShowToast(false), 2000);
+          }}
+          className="w-full p-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all flex items-center justify-center gap-3 group mb-16"
+        >
+          <Share2 size={18} className="group-hover:text-red-500 transition" />
+          <span className="text-xs font-black uppercase tracking-widest">Share the Metal</span>
+        </button>
+
+        {/* Footer */}
+        <footer className="w-full text-center pb-12 border-t border-white/5 pt-12 opacity-50">
+          <div className="flex justify-center gap-8 mb-8">
+            <Youtube size={20} className="hover:text-red-600 transition cursor-pointer" />
+            <Instagram size={20} className="hover:text-red-600 transition cursor-pointer" />
+            <Music size={20} className="hover:text-red-600 transition cursor-pointer" />
+          </div>
+          <p className="text-[9px] font-black tracking-[0.5em] text-gray-600 uppercase">© 2025 Dan Vasc Records</p>
+        </footer>
+      </main>
+
+      {/* Toast Alert */}
+      <div className={`fixed bottom-10 bg-red-600 text-white px-8 py-3 rounded-full font-black text-[10px] uppercase tracking-widest shadow-2xl transition-all duration-500 z-50 ${showToast ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0'}`}>
+        Link Copied
+      </div>
+    </div>
+  );
+}
+
